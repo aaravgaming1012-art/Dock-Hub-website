@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DockHub</title>
+<meta property="og:title" content="DockHub"><meta property="og:description" content="Book container space on ships.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2308152b'/%3E%3Cpath d='M4 19h24l-4 7H8z' fill='%231d63d8'/%3E%3Cpath d='M9 12h6v6H9zM17 12h6v6h-6z' fill='%23eaf1fb'/%3E%3C/svg%3E">
+<meta name="description" content="DockHub is a website for booking container space on ships. Customers book and track shipments, and ship owners accept requests and run voyages. Dark navy design with blue buttons.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;--bg:#08152b;--card:#10233f;--line:#23406b;--text:#eaf1fb;--mute:#9db1d1;--blue:#1d63d8;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;overflow-wrap:anywhere;font-variant-numeric:slashed-zero;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:16px}
+h1{font-size:clamp(2.4rem,9vw,4.4rem);line-height:1.05;margin:24px 0 8px;font-stretch:condensed}
+h2{margin:32px 0 10px}
+p{color:var(--mute);margin:6px 0}
+button,input,select{font:inherit;border-radius:8px;border:1px solid var(--line);padding:10px 14px;background:var(--bg);color:var(--text)}
+button{background:var(--blue);border-color:var(--blue);color:#fff;cursor:pointer;min-height:44px;white-space:nowrap;transition:filter .15s,transform .1s}
+button:hover{filter:brightness(1.15)}button:active{transform:scale(.96);filter:brightness(.9)}
+button:disabled{opacity:.6}
+input,select{min-width:0;min-height:44px}
+.in{animation:in .2s ease-out}@keyframes in{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;max-width:min(360px,90vw)}dialog::backdrop{background:#000a}
+.err{color:var(--text);font-weight:600}.err:empty{display:none}
+main>h2{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding:6px 0;z-index:1;text-wrap:balance}h1,p{text-wrap:pretty}
+header{display:flex;align-items:center;gap:8px}header b{margin-right:auto}header button{padding:8px 12px}header span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+h1 span{display:block;animation:rise .5s both}h1 span:nth-child(2){animation-delay:.12s}h1 span:nth-child(3){animation-delay:.24s}@keyframes rise{from{opacity:0;transform:translateY(16px)}}
+nav button[aria-current]{animation:slide .2s ease-out}@keyframes slide{from{transform:translateX(-8px)}}
+nav{position:relative}
+button.alt{background:transparent;border-color:var(--line);color:var(--text)}
+:focus-visible{outline:3px solid #8bb8ff}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.grid .card{margin:0}
+label{display:block;margin:10px 0}label>*{display:block;width:100%;margin-top:4px}
+svg{width:100%;height:auto}
+progress{width:100%;accent-color:var(--blue)}
+</style></head><body><main id="app"></main>
+<script>
+const PORTS={Singapore:[900,14],Dubai:[1100,18],'New York':[1500,24],Hamburg:[1300,21]};
+const fresh=()=>({user:'',role:'customer',ships:[],list:[],draft:null});
+let S=fresh(),view='landing',busy=false;
+const app=document.getElementById('app');
+const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+// Preview only: a stand-in server that keeps everything in this browser.
+const fail=(m,status)=>{throw Object.assign(new Error(m),{status})};
+let DB={users:[],ships:[],list:[],me:0,next:1};
+async function digest(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function api(path,d){
+ try{DB=JSON.parse(localStorage.getItem('dockhub-preview'))||DB}catch(e){}
+ const u=DB.users.find(x=>x.id===DB.me),done=o=>{try{localStorage.setItem('dockhub-preview',JSON.stringify(DB))}catch(e){}return o||{}};
+ if(path==='signup'){const email=d.email.trim().toLowerCase(),name=(d.name||'').trim();
+  if(!name)fail('Type your name.');if(!email.includes('@'))fail('Enter a valid email.');if(d.password.trim().length<8)fail('Password must be at least 8 characters.');if(d.adult!=='on')fail('You must be 18 or older to sign up.');
+  if(DB.users.some(x=>x.email===email))fail('Could not create that account. Try signing in.');
+  DB.users.push({id:DB.next,name,email,hash:await digest(email+d.password),role:d.role});DB.me=DB.next++;return done()}
+ if(path==='login'){const email=d.email.trim().toLowerCase(),h=await digest(email+d.password),x=DB.users.find(x=>x.email===email&&x.hash===h);if(!x)fail('Wrong email or password.');DB.me=x.id;return done()}
+ if(!u)fail('Please sign in.',401);
+ const owner=u.role==='owner',myShips=DB.ships.filter(x=>x.owner===u.id).map(x=>x.id),mine=b=>owner?myShips.includes(b.shipId):b.userId===u.id;
+ if(path==='state')return{user:u.name,role:u.role,ships:owner?DB.ships.filter(x=>x.owner===u.id):DB.ships,list:DB.list.filter(mine)};
+ if(path==='logout'||path==='logout-all'){DB.me=0;return done()}
+ if(path==='ship'){const n=d.n.trim();if(!n)fail('Type a ship name.');if(DB.ships.some(x=>x.owner===u.id&&x.name===n))fail('You already added that ship.');DB.ships.push({id:DB.next++,owner:u.id,name:n});return done()}
+ if(path==='book'){const sh=DB.ships.find(x=>x.id===d.ship);if(!sh)fail('Choose a ship. A ship owner has to add one first.');if(!valid(d.q))fail('Quantity must be a whole number from 1 to 50.');
+  DB.list.unshift({id:DB.next++,userId:u.id,user:u.name,shipId:sh.id,ship:sh.name,size:d.size,port:d.port,q:d.q,cost:price(d.size,d.port,d.q),eta:Math.floor(Date.now()/1000)+PORTS[d.port][1]*86400,status:'Pending'});return done()}
+ if(path==='status'){const b=DB.list.find(b=>b.id===d.id&&mine(b));if(!b)fail('That booking already changed.');b.status=d.status;return done()}
+ if(path==='delete'){if(await digest(u.email+d.password)!==u.hash)fail('Wrong password.');
+  if(DB.list.some(b=>mine(b)&&['Accepted','At sea'].includes(b.status)))fail('Finish your accepted and at-sea bookings first.');
+  DB.list=DB.list.filter(b=>!mine(b));DB.ships=DB.ships.filter(x=>x.owner!==u.id);DB.users=DB.users.filter(x=>x!==u);DB.me=0;return done()}
+}
+async function load(){try{Object.assign(S,await api('state'))}catch(e){if(e.status!==401)throw e;const role=S.role;S=fresh();S.role=role}}
+const say=m=>{const el=document.getElementById('err')||document.getElementById('flash');el.textContent=m};
+const opts=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
+const btn=(label,act,cls='')=>`<button class="${cls}" data-a="${act}">${label}</button>`;
+const PCT={Pending:0,Accepted:25,'At sea':65,Delivered:100,Declined:0,Cancelled:0};
+const price=(size,port,q)=>PORTS[port][0]*(size==='40ft'?1.7:1)*q;
+const day=t=>new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+const when=t=>{const n=Math.round((t-Date.now())/864e5),f=new Intl.RelativeTimeFormat('en',{numeric:'auto'});return `${Math.abs(n)<14?f.format(n,'day'):f.format(Math.round(n/7),'week')} (${day(t)})`};
+const eta=port=>new Date(Date.now()+PORTS[port][1]*864e5).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+const money=n=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',maximumFractionDigits:0}).format(n);
+const item=(b,actions='')=>`<div class="card"><b>DH-${b.id}</b>, ${b.status}<p>${b.q} × ${b.size} to ${b.port} on ${esc(b.ship)}</p><p>${money(b.cost)}, ${b.status==='Delivered'?'delivered':['Declined','Cancelled'].includes(b.status)?'not sailing':'arrives '+when(b.eta*1000)}. Booked by ${esc(b.user)}.</p><progress aria-label="Shipment progress" max="100" value="${PCT[b.status]}"></progress><div class="row">${actions}</div></div>`;
+const none='<div class="card">Nothing here yet. New bookings will show up here.</div>';
+
+function landing(){return `<h1><span>Ship.</span> <span>Trade.</span> <span>Deliver.</span></h1><p>Book container space on ships in a few taps.</p>
+<div class="row">${btn('I’m a customer','start:customer')}${btn('I’m a ship owner','start:owner','alt')}</div>
+<svg viewBox="0 0 400 150" role="img" aria-label="Container ship at sea"><path d="M30 95H370L340 130H65Z" fill="#2673f0"/><g fill="#9db1d1" stroke="#08152b" stroke-width="3"><path d="M80 70h50v25H80zM130 70h50v25h-50zM180 70h50v25h-50zM230 70h50v25h-50zM105 45h50v25h-50zM155 45h50v25h-50zM205 45h50v25h-50z"/></g><path d="M300 40h35v55h-35z" fill="#eaf1fb"/><path d="M0 135q25-10 50 0t50 0t50 0t50 0t50 0t50 0t50 0t50 0" fill="none" stroke="#23406b" stroke-width="4"/></svg>
+<h2>How it works</h2><ol><li>Pick a ship, size and destination.</li><li>The ship owner accepts your request.</li><li>Track it until delivery.</li></ol>
+<h2>Container sizes</h2><div class="grid"><div class="card"><b>20ft</b><p>About 33 m³. Good for heavy or smaller loads.</p></div><div class="card"><b>40ft</b><p>About 67 m³. Good for large, bulky loads.</p></div></div>
+<h2>For ship owners</h2><p>Add your ships, accept requests and manage voyages.</p>
+<h2>Questions</h2><details class="card"><summary>Do I pay here?</summary><p>No. This is a preview. Prices and dates are estimates, and no payment is taken.</p></details><details class="card"><summary>Do I need a password?</summary><p>Yes. Use at least 8 characters.</p></details><details class="card"><summary>Where is my data?</summary><p>In this browser only, because this is a preview. Don’t use a real password.</p></details>
+<div class="row">${btn('Privacy','go:privacy','alt')}${S.user?btn('Sign out','logout','alt'):''}</div>`}
+
+let joining=false;
+function signin(){const o=S.role==='owner';return `<h2>${joining?'Create':'Sign in to'} ${joining?(o?'a ship owner':'a customer'):'your'} account</h2><form class="card" id="signin">${joining?'<label>Your name<input name="name" maxlength="30" autocomplete="name"></label>':''}<label>Email<input name="email" type="email" autocomplete="email" maxlength="100"></label><label>Password<input name="password" type="password" maxlength="128" autocomplete="${joining?'new-password':'current-password'}"></label>${joining?'<label style="display:flex;gap:10px;align-items:center"><input name="adult" type="checkbox" style="width:24px;margin:0">I am 18 or older</label>':''}<p class="err" role="alert" id="err"></p><button>${joining?'Create account':'Sign in'}</button></form><div class="row">${btn(joining?'I have an account':'Create an account','mode','alt')}${btn('Back','go:landing','alt')}</div>`}
+
+function privacy(){return `<h2>Privacy</h2><p>This preview keeps your name, email, a scrambled password and your bookings in this browser only.</p><p>Ship owners see the name and booking details of customers who book their ships.</p><p>There are no ads or trackers.</p><p>You can delete your account and its bookings on the Account page.</p>${btn('Back','go:landing','alt')}`}
+function account(){return `<h2>Account</h2><div class="row">${btn('Back','go:'+home(),'alt')}${btn('Sign out everywhere','logoutall','alt')}</div><form class="card" id="delete"><p>Deleting removes your account, ships and bookings for good.</p><label>Password<input name="password" type="password" autocomplete="current-password"></label><p class="err" role="alert" id="err"></p><button>Delete my account</button></form>`}
+
+function page(){
+ const owner=S.role==='owner',mine=S.list;
+ const tabs=owner?['requests','voyages','bookings','ships']:['home','book','shipments','track'];
+ let h=`<header><b>DockHub</b><span>${esc(S.user)}</span>${btn('Account','go:account','alt')}${btn('Sign out','logout','alt')}</header><nav class="row">${tabs.map(t=>btn(t[0].toUpperCase()+t.slice(1),'go:'+t,t===view?'':'alt').replace('<button',t===view?'<button aria-current="page"':'<button')).join('')}</nav><p class="err" role="alert" id="flash"></p>`;
+ const list=(a,f)=>a.length?a.map(b=>item(b,f?f(b):'')).join(''):none;
+ if(view==='home')h+=`<div class="grid">${[['Active',mine.filter(b=>['Accepted','At sea'].includes(b.status)).length],['Pending',mine.filter(b=>b.status==='Pending').length],['Total',mine.length]].map(([k,v])=>`<div class="card"><h2 style="margin:0" data-count="${v}">${v}</h2>${k}</div>`).join('')}</div>`+list(mine);
+ if(view==='book')h+=`<form class="card" id="book" novalidate><label>Ship<select name="ship">${S.ships.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label><label>Size<select name="size">${opts(['20ft','40ft'])}</select></label><label>Destination<select name="port">${opts(Object.keys(PORTS))}</select></label><label>Quantity<input name="q" type="number" min="1" max="50" value="1" required></label><p id="quote" aria-live="polite"></p><p class="err" role="alert" id="err"></p><button>Send request</button></form>`;
+ if(view==='shipments')h+='<div class="row"><input id="find" type="search" placeholder="Search ID, port, ship or status" aria-label="Search shipments" style="flex:1"></div><p class="err" id="nomatch" role="status"></p>'+list(mine,b=>b.status==='Pending'?btn('Cancel request',`set:${b.id}:Cancelled`,'alt'):'');
+ if(view==='track')h+=`<form class="row" id="track"><input name="id" placeholder="DH-1001" aria-label="Shipment ID" required><button>Track</button></form><div id="found"></div>`;
+ if(view==='requests')h+=list(mine.filter(b=>b.status==='Pending'),b=>btn('Accept',`set:${b.id}:Accepted`)+btn('Decline',`set:${b.id}:Declined`,'alt'));
+ if(view==='voyages')h+=list(mine.filter(b=>['Accepted','At sea'].includes(b.status)),b=>b.status==='Accepted'?btn('Start voyage',`set:${b.id}:At sea`):btn('Mark delivered',`set:${b.id}:Delivered`));
+ if(view==='bookings')h+=list(mine);
+ if(view==='ships')h+=S.ships.map(s=>`<div class="card">${esc(s.name)}</div>`).join('')+`<form class="row" id="ship"><input name="n" placeholder="Ship name" aria-label="Ship name" required maxlength="30"><button>Add ship</button></form>`;
+ return h;
+}
+const TABS={customer:['home','book','shipments','track'],owner:['requests','voyages','bookings','ships']};
+let shown='';
+function render(){
+ const h=location.hash.slice(1);view=h||'landing';
+ const role=Object.keys(TABS).find(k=>TABS[k].includes(view));
+ if(role){if(!S.user){S.role=role;view='signin'}else if(role!==S.role)view=home()}else if(view==='account'){if(!S.user)view='signin'}else if(view!=='signin'&&view!=='privacy')view='landing';
+ const changed=view!==shown;shown=view;
+ app.innerHTML=view==='privacy'?privacy():view==='account'?account():view==='landing'?landing():view==='signin'?signin():page();
+ const f=document.getElementById('book');if(f&&S.draft)for(const k in S.draft)if(f.elements[k])f.elements[k].value=S.draft[k];
+ quote();if(changed)count();if(changed){scrollTo(0,0);app.className='';void app.offsetWidth;app.className='in'}
+ document.title=view==='landing'?'DockHub':'DockHub: '+view}
+function count(){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;app.querySelectorAll('[data-count]').forEach(el=>{const n=+el.dataset.count,t0=performance.now();const step=t=>{const k=Math.max(0,Math.min(1,(t-t0)/400));el.textContent=Math.round(n*k);if(k<1)requestAnimationFrame(step)};requestAnimationFrame(step)})}
+function go(v){if(location.hash.slice(1)===v)render();else location.hash=v}
+function filter(){const q=document.getElementById('find').value.trim().toLowerCase(),c=[...app.querySelectorAll('.card')];let n=0;c.forEach(x=>{x.hidden=!x.textContent.toLowerCase().includes(q);if(!x.hidden)n++});document.getElementById('nomatch').textContent=n?'':'No shipments match your search.'}
+const valid=q=>Number.isInteger(q)&&q>=1&&q<=50;
+function quote(){const f=document.getElementById('book');if(!f)return;const d=f.elements,q=+d.q.value;document.getElementById('quote').textContent=valid(q)?`Price: ${money(price(d.size.value,d.port.value,q))}. Arrives about ${eta(d.port.value)}.`:'Enter a whole number from 1 to 50.'}
+addEventListener('hashchange',async()=>{try{await load()}catch(e){}render()});
+const home=()=>S.role==='owner'?'requests':'home';
+app.addEventListener('input',e=>{const f=e.target.form;if(f&&f.id==='book'){S.draft=Object.fromEntries(new FormData(f));quote()}if(e.target.id==='find')filter()});
+app.addEventListener('click',async e=>{const el=e.target.closest('[data-a]');if(!el||busy)return;const [a,x,y]=el.dataset.a.split(':');
+ if(a==='go')return go(x);
+ if(a==='mode'){joining=!joining;return render()}
+ if(a==='start'){if(S.user)return go(home());S.role=x;return go('signin')}
+ busy=true;
+ try{
+  if(a==='logout'){await api('logout',{});S=fresh();go('landing')}
+  if(a==='set'){await api('status',{id:+x,status:y});await load();render();if(y==='Cancelled')document.getElementById('flash').innerHTML=`Request cancelled. ${btn('Undo',`set:${x}:Pending`)}`}
+  if(a==='logoutall'){await api('logout-all',{});S=fresh();go('landing')}
+ }catch(err){await load().catch(()=>{});render();say(err.message)}
+ busy=false});
+app.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const f=e.target,id=f.getAttribute('id'),d=Object.fromEntries(new FormData(f));
+ if(id==='track'){const b=S.list.find(b=>'DH-'+b.id===d.id.trim().toUpperCase());document.getElementById('found').innerHTML=b?item(b):'<p>No shipment of yours has that ID. Check it and try again.</p>';return}
+ busy=true;
+ try{
+  if(id==='signin'){await api(joining?'signup':'login',{...d,role:S.role});await load();go(home())}
+  if(id==='delete'){await api('delete',{password:d.password});S=fresh();go('landing')}
+  if(id==='ship'){await api('ship',{n:d.n});await load();render()}
+  if(id==='book'){await api('book',{ship:+d.ship||0,size:d.size,port:d.port,q:Math.trunc(+d.q)===+d.q?+d.q:0});S.draft=null;await load();go('shipments')}
+ }catch(err){say(err.message)}
+ busy=false});
+document.addEventListener('visibilitychange',async()=>{if(document.hidden||busy||!S.user||!['home','shipments','requests','voyages','bookings'].includes(view)||document.getElementById('find')?.value)return;try{await load();render()}catch(e){}});
+load().catch(()=>{}).then(render);
+</script></body></html>
